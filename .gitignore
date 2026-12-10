@@ -1,0 +1,9 @@
+EcoSnap.pptx
+docs/
+.DS_Store
+__pycache__/
+training/.venv/
+training/data/
+training/outputs-smoke/
+training/colab-outputs/
+node_modules/
