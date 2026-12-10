@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EcoSnap self-test</title>
+  <style>
+    body { font: 15px/1.4 system-ui, sans-serif; margin: 1rem; color: #212121; }
+    table { border-collapse: collapse; margin-top: 1rem; }
+    th, td { border: 1px solid #ccc; padding: 0.25rem 0.5rem; text-align: left; font-variant-numeric: tabular-nums; }
+    .ok { color: #2E7D32; }
+    .fail { color: #C62828; }
+  </style>
+</head>
+<body>
+  <h1>EcoSnap self-test</h1>
+  <p>Runs both models on synthetic images with each accelerator and compares them with the
+    Python interpreter's output (<code>model/selftest_vectors.json</code>).</p>
+  <p id="summary">Running…</p>
+  <table>
+    <thead>
+      <tr><th>Model</th><th>Accelerator</th><th>Pattern</th><th>Max difference</th><th>Median (10 runs)</th><th>Result</th></tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <script type="module" src="./js/selftest.js"></script>
+</body>
+</html>
