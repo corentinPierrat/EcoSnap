@@ -1,10 +1,12 @@
 // Browser checks in Safari through WebDriver, with no dependency.
 //
 //   node tools/e2e.mjs selftest   runs site/selftest.html and prints its results
+//   node tools/e2e.mjs offline    loads the app, stops the HTTP server, reloads the app
 //
 // Serves site/ on http://127.0.0.1:8123 and drives Safari with safaridriver on
 // port 4444. Needs `sudo safaridriver --enable` once on the Mac.
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -27,6 +29,13 @@ function start(command, args) {
 
 function startServer() {
   return start("python3", ["-m", "http.server", String(SITE_PORT), "--bind", "127.0.0.1", "--directory", "site"]);
+}
+
+async function stop(child) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = once(child, "exit");
+  child.kill();
+  await exited;
 }
 
 async function waitUntilUp(url, child, what, timeoutMs = 15000) {
@@ -66,6 +75,10 @@ class Browser {
 
   go(url) {
     return webdriver("POST", `/session/${this.id}/url`, { url });
+  }
+
+  reload() {
+    return webdriver("POST", `/session/${this.id}/refresh`, {});
   }
 
   run(script, ...args) {
@@ -120,7 +133,40 @@ async function selftest(browser) {
   return outcome.pass;
 }
 
-const MODES = { selftest };
+const STATUS = "const s = document.querySelector('#status'); return s && { state: s.dataset.state, text: s.textContent };";
+
+// The app must come up from the service worker cache alone once the server is gone.
+async function offline(browser, { server }) {
+  let status = null;
+  const isReady = async () => {
+    status = await browser.run(STATUS);
+    return status?.state === "ready";
+  };
+  const isControlled = () => browser.run("return navigator.serviceWorker.controller !== null");
+  const fail = (what) => {
+    console.log(`FAIL: ${what} (status: ${status ? `${status.state}, "${status.text}"` : "no #status"})`);
+    return false;
+  };
+
+  await browser.go(`${SITE}/index.html`);
+  if (!(await poll(isReady, 60000))) return fail("the app was not ready after 60 s with the server running");
+  if (!(await poll(isControlled, 30000))) {
+    await browser.reload();
+    if (!(await poll(isControlled, 30000))) return fail("no service worker controls the page, even after a reload");
+    if (!(await poll(isReady, 60000))) return fail("the app was not ready after the reload");
+  }
+
+  await stop(server);
+  const down = await fetch(`${SITE}/`).then(() => false, () => true);
+  if (!down) return fail("the HTTP server still answers after being stopped");
+
+  await browser.reload();
+  if (!(await poll(isReady, 30000))) return fail("the app was not ready 30 s after the server stopped");
+  console.log("PASS: app ready with the server stopped");
+  return true;
+}
+
+const MODES = { selftest, offline };
 
 async function main() {
   const mode = process.argv[2];

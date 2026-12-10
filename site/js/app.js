@@ -178,6 +178,13 @@ async function onBenchmark() {
   }
 }
 
+// Offline mode. Registered once the model has loaded, so that a first visit
+// downloads the model and the runtime before the service worker caches them.
+function registerServiceWorker() {
+  if (!("serviceWorker" in navigator)) return;
+  navigator.serviceWorker.register("./sw.js").catch((error) => console.warn("Offline mode unavailable:", error));
+}
+
 for (const input of ui.photoInputs) input.addEventListener("change", onPhoto);
 ui.benchmark.addEventListener("click", onBenchmark);
-start();
+start().then(registerServiceWorker);
