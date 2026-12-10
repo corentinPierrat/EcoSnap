@@ -3,4 +3,4 @@ LiteRT.js 2.6.0, copied by tools/vendor-litert.sh
   wasm/litert_wasm_internal.{js,wasm} and wasm/litert_wasm_compat_internal.{js,wasm}
 - @litertjs/wasm-utils@2.6.0: dist/index.js as wasm-utils.js
 Source: https://www.npmjs.com/package/@litertjs/core (downloaded from https://registry.npmmirror.com, sha1 checked)
-License: Apache-2.0
+License: Apache-2.0, full text in LICENSE

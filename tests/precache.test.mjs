@@ -5,7 +5,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SITE = fileURLToPath(new URL("../site/", import.meta.url));
-// Never needed offline: the service worker itself, and the self-test page with its data.
+// Never needed offline: the service worker itself, the self-test page with its
+// data, and the notes that come with the runtime.
 const NOT_CACHED = [
   "sw.js",
   "selftest.html",
@@ -14,6 +15,7 @@ const NOT_CACHED = [
   "model/ecosnap_dynamic.tflite",
   "model/selftest_vectors.json",
   "vendor/litertjs/VERSION.txt",
+  "vendor/litertjs/LICENSE",
 ];
 
 const source = readFileSync(path.join(SITE, "sw.js"), "utf8");
