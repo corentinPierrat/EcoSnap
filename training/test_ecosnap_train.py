@@ -12,6 +12,7 @@ from ecosnap_train import (
     make_pattern,
     stratified_split,
     summarize_predictions,
+    unfreeze_top,
 )
 
 
@@ -85,3 +86,21 @@ def test_patterns_follow_the_shared_definition():
     assert (make_pattern("gray") == 128).all()
     with pytest.raises(ValueError):
         make_pattern("noise")
+
+
+def test_phase_two_keeps_batch_norm_on_imagenet_statistics():
+    # Keras 3.15 (Colab) hands fit's training=True to the base despite base(x, training=False):
+    # a trainable BatchNormalization layer would then normalize with the statistics of each batch.
+    keras = pytest.importorskip("keras")
+    base = keras.applications.MobileNetV2(input_shape=(96, 96, 3), include_top=False, weights=None, pooling="avg")
+    unfreeze_top(base, 60)
+    x = np.random.default_rng(0).uniform(-1, 1, (4, 96, 96, 3)).astype("float32")
+    statistics = [keras.ops.convert_to_numpy(v).copy() for v in base.non_trainable_variables]
+
+    np.testing.assert_array_equal(
+        keras.ops.convert_to_numpy(base(x, training=True)), keras.ops.convert_to_numpy(base(x, training=False))
+    )
+    for variable, before in zip(base.non_trainable_variables, statistics):
+        np.testing.assert_array_equal(keras.ops.convert_to_numpy(variable), before)
+    trained = [index for index, layer in enumerate(base.layers) if layer.trainable_weights]
+    assert trained and min(trained) >= 60

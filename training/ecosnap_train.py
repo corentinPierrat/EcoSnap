@@ -26,8 +26,8 @@ IMG_SIZE = 224
 DATA_URL = "https://github.com/garythung/trashnet/raw/master/data/dataset-resized.zip"
 BATCH_SIZE = 32
 HEAD_EPOCHS, HEAD_LR = 15, 1e-3
-FINE_TUNE_EPOCHS, FINE_TUNE_LR = 15, 1e-5
-FINE_TUNE_FROM = 100  # base layers from this index on are trained in phase 2
+FINE_TUNE_EPOCHS, FINE_TUNE_LR = 25, 1e-5
+FINE_TUNE_FROM = 60  # base layers from this index on are trained in phase 2, BatchNormalization excepted
 PATIENCE = 4
 N_REPRESENTATIVE = 200
 SMOKE = {"train": 12, "val": 4, "test": 4, "epochs": 1, "representative": 16}
@@ -217,6 +217,20 @@ def build_model():
     return keras.Model(inputs, outputs, name="ecosnap"), base
 
 
+def unfreeze_top(base, from_index: int) -> None:
+    """Phase 2: the base's layers from `from_index` on become trainable, BatchNormalization excepted.
+
+    A frozen BatchNormalization layer keeps its ImageNet statistics whatever the training flag.
+    Keras 3.15 hands fit's training=True to the base despite base(x, training=False), and a
+    trainable one then normalizes with the statistics of each batch of 32 photos.
+    """
+    import keras
+
+    base.trainable = True
+    for index, layer in enumerate(base.layers):
+        layer.trainable = index >= from_index and not isinstance(layer, keras.layers.BatchNormalization)
+
+
 def train(model, base, train_ds, val_ds, weights: dict[int, float], epochs: tuple[int, int]) -> list[dict]:
     """Phase 1: head only. Phase 2: fine-tune the top of the base with a small learning rate."""
     import keras
@@ -235,9 +249,7 @@ def train(model, base, train_ds, val_ds, weights: dict[int, float], epochs: tupl
 
     print("Phase 1: training the head, base frozen", flush=True)
     head = fit(HEAD_LR, epochs[0])
-    base.trainable = True
-    for layer in base.layers[:FINE_TUNE_FROM]:
-        layer.trainable = False
+    unfreeze_top(base, FINE_TUNE_FROM)
     print(f"Phase 2: fine-tuning base layers from index {FINE_TUNE_FROM}", flush=True)
     fine = fit(FINE_TUNE_LR, epochs[1])
     return [head, fine]
