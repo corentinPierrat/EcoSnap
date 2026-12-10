@@ -101,6 +101,15 @@ The notebook is generated from `training/ecosnap_train.py` by `python training/b
     tests/      JavaScript unit tests
     tools/      LiteRT.js copy, icon generator, browser checks
 
+## Contributors
+
+The project team, with their GitHub accounts:
+
+- Corentin Pierrat ([corentinPierrat](https://github.com/corentinPierrat))
+- Loris Fernandes ([Lorxys](https://github.com/Lorxys))
+- Nathan Deleger ([nathandeleger](https://github.com/nathandeleger))
+- Erwann Arnould ([Erwannn007](https://github.com/Erwannn007))
+
 ## Credits
 
 - **TrashNet**, by Mindy Yang and Gary Thung (Stanford, 2016): the dataset. MIT License.
