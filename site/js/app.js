@@ -36,7 +36,8 @@ context.imageSmoothingQuality = "high";
 let classifier;
 let labels;
 let bins;
-let photo; // the last photo read, kept for the benchmark
+let photo; // the last photo file read: each benchmark run decodes it again, like a new photo
+let worksOffline = false;
 
 const acceleratorName = () => ACCELERATOR_NAMES[classifier.accelerator] ?? classifier.accelerator;
 const percent = (p) => `${Math.round(p * 100)}%`;
@@ -52,7 +53,7 @@ function setState(state, text) {
   ui.benchmark.disabled = state !== "ready" || !photo;
 }
 
-const setReady = () => setState("ready", `Ready (${acceleratorName()})`);
+const setReady = () => setState("ready", `Ready (${acceleratorName()})${worksOffline ? " · Works offline" : ""}`);
 
 async function fetchJson(url) {
   const response = await fetch(url);
@@ -73,6 +74,9 @@ async function start() {
   }
 }
 
+// A photo the browser cannot read, as opposed to a model that fails.
+class PhotoError extends Error {}
+
 // Decodes the photo upright: the EXIF orientation of phone photos is applied.
 async function decode(file) {
   try {
@@ -84,17 +88,21 @@ async function decode(file) {
   }
 }
 
-// Centered square, shrunk to 224 x 224 on the visible canvas: what is shown is what the model sees.
-function classify(source) {
-  const { sx, sy, size } = centerCropRect(source.width, source.height);
-  context.drawImage(source, sx, sy, size, size, 0, 0, SIZE, SIZE);
-  const input = rgbaToInput(context.getImageData(0, 0, SIZE, SIZE).data, SIZE);
-  return classifier.predict(input);
-}
-
-function forgetPhoto() {
-  photo?.close();
-  photo = undefined;
+// Photo to answer: decoding, then the centered square shrunk to 224 x 224 on the
+// visible canvas (what is shown is what the model sees), then the model.
+async function analyze(file) {
+  try {
+    const bitmap = await decode(file);
+    try {
+      const { sx, sy, size } = centerCropRect(bitmap.width, bitmap.height);
+      context.drawImage(bitmap, sx, sy, size, size, 0, 0, SIZE, SIZE);
+    } finally {
+      bitmap.close(); // decoded, a 48 Mpx photo takes about 190 MB
+    }
+  } catch (error) {
+    throw new PhotoError("Could not read this photo.", { cause: error });
+  }
+  return classifier.predict(rgbaToInput(context.getImageData(0, 0, SIZE, SIZE).data, SIZE));
 }
 
 function replay(element) {
@@ -133,7 +141,17 @@ function showResult(result, modelMs, totalMs) {
 function showPhotoError() {
   ui.answer.hidden = true;
   ui.frame.dataset.empty = "true";
+  ui.photoError.textContent = "Could not read this photo.";
   ui.photoError.hidden = false;
+}
+
+// The model failed even after moving to the CPU: no photo can be analyzed any more.
+function failModel(error) {
+  console.error(error);
+  ui.answer.hidden = true;
+  ui.photoError.textContent = "The model stopped working: reload the page or reopen the app.";
+  ui.photoError.hidden = false;
+  setState("error", "The model stopped working.");
 }
 
 async function onPhoto(event) {
@@ -142,46 +160,56 @@ async function onPhoto(event) {
   if (!file) return;
   setState("busy", "Analyzing the photo…");
   ui.benchmarkResult.textContent = ""; // it measured the previous photo
+  photo = undefined;
   try {
     const started = performance.now(); // total time: decoding, cropping and the model
-    const decoded = await decode(file);
-    forgetPhoto();
-    photo = decoded;
-    const { probs, modelMs } = await classify(photo);
+    const { probs, modelMs } = await analyze(file);
+    photo = file;
     showResult(interpret(probs, labels), modelMs, performance.now() - started);
   } catch (error) {
+    if (!(error instanceof PhotoError)) return failModel(error);
     console.error(error);
-    forgetPhoto();
     showPhotoError();
-  } finally {
-    setReady();
   }
+  setReady();
 }
 
 async function onBenchmark() {
   setState("busy", `Benchmark: ${BENCHMARK_RUNS} runs…`);
   ui.benchmarkResult.textContent = "";
+  const accelerator = acceleratorName();
   try {
+    // Every run goes from the photo file to the answer, decoding included.
     const { model, total } = await runBenchmark(async () => {
       const started = performance.now();
-      const { modelMs } = await classify(photo);
+      const { modelMs } = await analyze(photo);
       return { modelMs, totalMs: performance.now() - started };
     }, BENCHMARK_RUNS);
     ui.benchmarkResult.textContent =
-      `Model: median ${ms(model.median, 1)} (min ${model.min.toFixed(1)}, max ${model.max.toFixed(1)}) · ` +
-      `Total: median ${ms(total.median, 1)} · ${acceleratorName()} · ${model.n} runs`;
+      acceleratorName() === accelerator
+        ? `Model: median ${ms(model.median, 1)} (min ${model.min.toFixed(1)}, max ${model.max.toFixed(1)}) · ` +
+          `Total: median ${ms(total.median, 1)} · ${accelerator} · ${model.n} runs`
+        : `${accelerator} failed during the benchmark and the ${acceleratorName()} took over: run it again.`;
   } catch (error) {
+    if (!(error instanceof PhotoError)) return failModel(error);
     console.error(error);
     ui.benchmarkResult.textContent = `Benchmark failed: ${error.message}`;
-  } finally {
-    setReady();
   }
+  setReady();
 }
 
 // Offline mode. Registered once the model has loaded, so that a first visit
 // downloads the model and the runtime before the service worker caches them.
+// The page gets a controller once the worker has cached every file: from then
+// on it works offline, and the status says so.
 function registerServiceWorker() {
   if (!("serviceWorker" in navigator)) return;
+  const update = () => {
+    worksOffline = navigator.serviceWorker.controller !== null;
+    if (ui.status.dataset.state === "ready") setReady();
+  };
+  navigator.serviceWorker.addEventListener("controllerchange", update);
+  update();
   navigator.serviceWorker.register("./sw.js").catch((error) => console.warn("Offline mode unavailable:", error));
 }
 

@@ -12,7 +12,7 @@ A project for the Mobile/Edge Applications course.
 2. EcoSnap keeps the centre square of the photo, scales it to 224 × 224 pixels and runs the model, which knows six materials: cardboard, glass, metal, paper, plastic and trash.
 3. It shows the material, how confident the model is, the bin in English and Chinese with its colour, a short tip, and how long the model took.
 
-Below 60 % confidence, EcoSnap says "Not sure" and gives its best guess rather than stating a wrong answer. The **Benchmark** button runs the model 20 times on the current photo and reports the median, minimum and maximum times.
+Below 60 % confidence, EcoSnap says "Not sure" and gives its best guess rather than stating a wrong answer. The **Benchmark** button analyzes the current photo 20 times, decoding included, and reports the median, minimum and maximum times of the model alone, then the median total.
 
 Beijing sorts household waste into four bins: recyclables, kitchen waste, hazardous waste and other waste. The six materials fall into two of them:
 
@@ -31,8 +31,8 @@ The model only recognizes the material. The table above lives in `site/data/bins
 
 - **Model.** MobileNetV2, pretrained on ImageNet, retrained on [TrashNet](https://github.com/garythung/trashnet): 2,527 photos of single objects on a white background. The photos are split 70/15/15 into training, validation and test sets, stratified by class with a fixed seed, before any augmentation. Training has two phases: the new classification head alone, then the top of the network with a small learning rate. Augmentation (flips, rotations, zoom, contrast, brightness) and class weights, which make up for the small trash class, apply to the training set only.
 - **Export.** The trained model becomes a TensorFlow Lite file with full integer (int8) quantization. MobileNetV2's input scaling is built into the model, so the app hands it raw RGB values from 0 to 255.
-- **In the browser.** [LiteRT.js](https://github.com/google-ai-edge/LiteRT), the web version of LiteRT (the new name of TensorFlow Lite), runs the `.tflite` file on the GPU through WebGPU when the browser offers it, and on the CPU through WebAssembly otherwise. Its files are copied into `site/vendor/litertjs/`: the app loads nothing from a CDN, not even a font.
-- **Offline.** On the first visit, a service worker stores the page, the scripts, the runtime and the model. After that the app starts without a network. On an iPhone, an app added to the Home Screen has its own storage, separate from Safari: open it once from its icon while online.
+- **In the browser.** [LiteRT.js](https://github.com/google-ai-edge/LiteRT), the web version of LiteRT (the new name of TensorFlow Lite), runs the `.tflite` file on the GPU through WebGPU when the browser offers it, and on the CPU through WebAssembly otherwise, or as soon as WebGPU fails, stops answering or returns values that are not probabilities. Its files are copied into `site/vendor/litertjs/`: the app loads nothing from a CDN, not even a font.
+- **Offline.** On the first visit, once the model has loaded, a service worker stores the page, the scripts, the runtime and the model. The status then reads "Works offline", and from that point the app starts without a network. On an iPhone, an app added to the Home Screen has its own storage, separate from Safari: open it once from its icon while online, and wait for "Works offline".
 - **Privacy.** There is no server side. The page only requests its own files, and photos stay in the browser.
 
 ## Results
@@ -48,7 +48,7 @@ Measured once, with the exported `.tflite` files, on the 379 test photos, which 
 | Model file, float32, for comparison | | |
 | Parameters | | |
 | Demo phone, model alone, median of 20 runs | under 1 s | |
-| Demo phone, preprocessing and model, median of 20 runs | under 1 s | |
+| Demo phone, photo to answer (decoding included), median of 20 runs | under 1 s | |
 | Accelerator on the demo phone | | |
 
 Per-class test accuracy of the int8 model (number of test photos in brackets):
