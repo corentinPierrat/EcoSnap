@@ -19,13 +19,16 @@ function median(values) {
 }
 
 async function check(model, url, accelerator, vectors) {
-  const row = (pattern, fields) => ({ model, accelerator, pattern, maxAbsDiff: null, medianMs: null, ...fields });
+  let label = accelerator;
+  const row = (pattern, fields) => ({ model, accelerator: label, pattern, maxAbsDiff: null, medianMs: null, ...fields });
   let classifier;
   try {
     classifier = await createClassifier({ modelUrl: url, accelerators: [accelerator] });
   } catch (error) {
     return vectors.patterns.map((pattern) => row(pattern, { ok: false, error: error.message }));
   }
+  // LiteRT.js may compile for wasm a model that WebGPU cannot run whole: say where it really ran.
+  if (classifier.accelerator !== accelerator) label = `${accelerator} (ran on ${classifier.accelerator})`;
   const rows = [];
   try {
     for (const pattern of vectors.patterns) {
