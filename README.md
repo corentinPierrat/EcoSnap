@@ -41,21 +41,23 @@ Measured once, with the exported `.tflite` files, on the 379 test photos, which 
 
 | | Target | Measured |
 |---|---|---|
-| Test accuracy, int8 model (the one the app runs) | over 90 % | |
-| Test accuracy, Keras model before quantization | | |
-| Test accuracy, dynamic-range quantized model | | |
-| Model file, int8 | about 4 MB | |
-| Model file, float32, for comparison | | |
-| Parameters | | |
-| Demo phone, model alone, median of 20 runs | under 1 s | |
-| Demo phone, photo to answer (decoding included), median of 20 runs | under 1 s | |
-| Accelerator on the demo phone | | |
+| Test accuracy, int8 model (the one the app runs) | over 90 % | 85.2 % (323 of 379) |
+| Test accuracy, Keras model before quantization | | 86.8 % (329 of 379) |
+| Test accuracy, dynamic-range quantized model | | 85.8 % (325 of 379) |
+| Model file, int8 | about 4 MB | 2.7 MB |
+| Model file, float32, for comparison | | 8.9 MB |
+| Parameters | | 2,265,670 |
+| Demo phone, model alone, median of 20 runs | under 1 s | not measured yet |
+| Demo phone, photo to answer (decoding included), median of 20 runs | under 1 s | not measured yet |
+| Accelerator on the demo phone | | not measured yet |
 
 Per-class test accuracy of the int8 model (number of test photos in brackets):
 
 | cardboard (61) | glass (75) | metal (61) | paper (89) | plastic (73) | trash (20) |
 |---|---|---|---|---|---|
-| | | | | | |
+| 88.5 % | 82.7 % | 91.8 % | 89.9 % | 76.7 % | 75.0 % |
+
+Trash, the class with the fewest photos, and plastic, often taken for glass (11 of its 73 test photos), are the weakest. The confusion matrix, the training curves and all these figures are in [`training/results/`](training/results/).
 
 ## Run it on a computer
 
@@ -95,7 +97,7 @@ The notebook is generated from `training/ecosnap_train.py` by `python training/b
 ## Layout
 
     site/       the app: exactly what GitHub Pages serves
-    training/   training script, Colab notebook and their tests
+    training/   training script, Colab notebook, their tests and the measured results
     tests/      JavaScript unit tests
     tools/      LiteRT.js copy, icon generator, browser checks
 
