@@ -346,14 +346,21 @@ def main(argv: Sequence[str] | None = None) -> None:
     representative_items = random.Random(SEED).sample(split["train"], min(n_representative, len(split["train"])))
     float_size = export_tflite(model, args.out, load_images(representative_items))
 
+    # Validation decides whether to train again and which run to keep; test is only reported.
+    val_images = load_images(split["val"])
+    y_val = [label for _, label in split["val"]]
     test_images = load_images(split["test"])
     y_test = [label for _, label in split["test"]]
-    keras_pred = model.predict(test_images, batch_size=BATCH_SIZE, verbose=0).argmax(axis=1)
+
+    def keras_accuracy(images, y):
+        return summarize_predictions(y, model.predict(images, batch_size=BATCH_SIZE, verbose=0).argmax(axis=1))["accuracy"]
+
     results = {}
     for kind, name in (("int8", "ecosnap.tflite"), ("dynamic", "ecosnap_dynamic.tflite")):
         path = args.out / name
         results[kind] = {
             "size_bytes": path.stat().st_size,
+            "val_accuracy": summarize_predictions(y_val, tflite_predict(path, val_images).argmax(axis=1))["accuracy"],
             **summarize_predictions(y_test, tflite_predict(path, test_images).argmax(axis=1)),
         }
 
@@ -369,7 +376,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         "split": {**{part: len(items) for part, items in split.items()}, "seed": SEED},
         "params": model.count_params(),
         "float_tflite_size_bytes": float_size,
-        "keras_float": {"accuracy": summarize_predictions(y_test, keras_pred)["accuracy"]},
+        "keras_float": {"val_accuracy": keras_accuracy(val_images, y_val), "accuracy": keras_accuracy(test_images, y_test)},
         "tflite_int8": results["int8"],
         "tflite_dynamic": results["dynamic"],
         "versions": {"tensorflow": tf.__version__, "keras": keras.__version__, "python": platform.python_version()},
@@ -379,6 +386,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     (args.out / "selftest_vectors.json").write_text(json.dumps(vectors, indent=2) + "\n")
     save_figures(args.out, histories, results["int8"])
 
+    print(
+        f"Validation accuracy: Keras {metrics['keras_float']['val_accuracy']:.1%}, "
+        f"int8 {results['int8']['val_accuracy']:.1%}, dynamic {results['dynamic']['val_accuracy']:.1%}"
+    )
     print(
         f"Test accuracy: Keras {metrics['keras_float']['accuracy']:.1%}, "
         f"int8 {results['int8']['accuracy']:.1%} ({results['int8']['size_bytes'] / 1e6:.2f} MB), "

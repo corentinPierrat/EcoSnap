@@ -38,6 +38,9 @@ def test_labels_and_metrics(out_dir):
     m = json.loads((out_dir / "metrics.json").read_text())
     assert {"smoke", "split", "params", "keras_float", "tflite_int8", "tflite_dynamic", "versions"} <= m.keys()
     assert len(m["tflite_int8"]["confusion_matrix"]) == 6
+    # Whether to train again, and which run to keep, is decided on validation figures, never on test ones.
+    for kind in ("keras_float", "tflite_int8", "tflite_dynamic"):
+        assert 0 <= m[kind]["val_accuracy"] <= 1, kind
 
 
 def test_selftest_vectors_match_the_interpreter(out_dir):

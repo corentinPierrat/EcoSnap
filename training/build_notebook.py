@@ -38,11 +38,13 @@ from IPython.display import Image, display
 display(Image("outputs/training_curves.png"))
 display(Image("outputs/confusion_matrix.png"))
 m = json.load(open("outputs/metrics.json"))
-print(f"Test set: {m['split']['test']} images")
-print(f"Keras, float:          accuracy {m['keras_float']['accuracy']:.1%}, float .tflite {m['float_tflite_size_bytes'] / 1e6:.2f} MB")
-print(f"TFLite int8 (the app): accuracy {m['tflite_int8']['accuracy']:.1%}, {m['tflite_int8']['size_bytes'] / 1e6:.2f} MB")
-print(f"TFLite dynamic range:  accuracy {m['tflite_dynamic']['accuracy']:.1%}, {m['tflite_dynamic']['size_bytes'] / 1e6:.2f} MB")
-print("Per class (int8):")
+print(f"Validation set: {m['split']['val']} images, decides whether to train again and which run to keep.")
+print(f"Test set: {m['split']['test']} images, only reported.")
+for title, key in (("Keras, float         ", "keras_float"), ("TFLite int8 (the app)", "tflite_int8"), ("TFLite dynamic range ", "tflite_dynamic")):
+    r = m[key]
+    size = m["float_tflite_size_bytes"] if key == "keras_float" else r["size_bytes"]
+    print(f"{title}  validation {r['val_accuracy']:.1%}  test {r['accuracy']:.1%}  .tflite {size / 1e6:.2f} MB")
+print("Per class on the test set (int8):")
 for cls, accuracy in m["tflite_int8"]["per_class_accuracy"].items():
     print(f"  {cls:<10} {accuracy:.1%}")
 """
