@@ -1,0 +1,14 @@
+{
+  "bins": {
+    "recyclable": { "nameEn": "Recyclable", "nameZh": "可回收物", "color": "#1565C0" },
+    "other": { "nameEn": "Other waste", "nameZh": "其他垃圾", "color": "#616161" }
+  },
+  "classes": {
+    "cardboard": { "bin": "recyclable", "tip": "Flatten the box." },
+    "glass": { "bin": "recyclable", "tip": "Empty and rinse it." },
+    "metal": { "bin": "recyclable", "tip": "Empty and rinse the can." },
+    "paper": { "bin": "recyclable", "tip": "Only if clean and dry. Dirty paper goes to Other waste." },
+    "plastic": { "bin": "recyclable", "tip": "Empty and rinse the bottle." },
+    "trash": { "bin": "other", "tip": "Not recyclable." }
+  }
+}
