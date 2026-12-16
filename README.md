@@ -29,7 +29,12 @@ The model only recognizes the material. The table above lives in `site/data/bins
 
 ## How it works
 
-- **Model.** MobileNetV2, pretrained on ImageNet, retrained on [TrashNet](https://github.com/garythung/trashnet): 2,527 photos of single objects on a white background. The photos are split 70/15/15 into training, validation and test sets, stratified by class with a fixed seed, before any augmentation. Training has two phases: the new classification head alone, then the top of the network with a small learning rate. Augmentation (flips, rotations, zoom, contrast, brightness) and class weights, which make up for the small trash class, apply to the training set only.
+- **Model.** MobileNetV2, pretrained on ImageNet, retrained on two sets of photos:
+  - [TrashNet](https://github.com/garythung/trashnet): 2,527 photos of single objects on a white board, split 70/15/15 into training, validation and test sets, stratified by class with a fixed seed, before any augmentation;
+  - [garbage4-40](https://www.modelscope.cn/datasets/jhcoco/garbage4-40): photos of household waste, most of them taken in homes (on tables, on floors, in hands), the others product pictures. EcoSnap uses the 16 of its 40 classes that are one of the six materials. Nine in ten photos of the archive's test folder are copies of files in its training folder, so the script pools the three folders, drops the copies (4,745 photos remain of 5,529) and splits them 70/15/15 again, by class, with look-alike photos kept on the same side.
+
+  Each training batch is half TrashNet photos, half household photos. Training has two phases: the new classification head alone, then the whole network with a learning rate that decays to almost nothing. Class weights make up for the rarer classes.
+- **Off the white board.** Trained on TrashNet alone, the model had learned the white board along with the objects (see the results below). So during training, one TrashNet photo in two leaves its board: [U²-Net](https://github.com/xuebinqin/U-2-Net) cuts the object out, and the object is pasted at a random size and angle, with a soft shadow, on one of 4,935 textures of the [Describable Textures Dataset](https://www.robots.ox.ac.uk/~vgg/data/dtd/). A photo filled by its material, like most cardboard photos, has no object to cut out: a four-sided piece of the photo is pasted instead, which also happens now and then to the other photos. The other TrashNet photo in two stays as it is, and household photos keep their own background. Flips, rotations, zoom and colour changes apply to every training photo. Validation and test photos are left as they are, apart from the pasted copies measured below.
 - **Export.** The trained model becomes a TensorFlow Lite file with full integer (int8) quantization. MobileNetV2's input scaling is built into the model, so the app hands it raw RGB values from 0 to 255.
 - **In the browser.** [LiteRT.js](https://github.com/google-ai-edge/LiteRT), the web version of LiteRT (the new name of TensorFlow Lite), runs the `.tflite` file on the GPU through WebGPU when the browser offers it, and on the CPU through WebAssembly otherwise, or as soon as WebGPU fails, stops answering or returns values that are not probabilities. Its files are copied into `site/vendor/litertjs/`: the app loads nothing from a CDN, not even a font.
 - **Offline.** On the first visit, once the model has loaded, a service worker stores the page, the scripts, the runtime and the model. The status then reads "Works offline", and from that point the app starts without a network. On an iPhone, an app added to the Home Screen has its own storage, separate from Safari: open it once from its icon while online, and wait for "Works offline".
@@ -37,13 +42,13 @@ The model only recognizes the material. The table above lives in `site/data/bins
 
 ## Results
 
-Measured once, with the exported `.tflite` files, on the 379 test photos, which played no part in training or tuning. The numbers are reported as measured, including any that miss their target.
+Measured with the exported `.tflite` files, on test photos that played no part in training. Every choice (which training run to keep, the "Not sure" threshold) was made on separate validation photos. The numbers are reported as measured, including any that miss their target.
 
 | | Target | Measured |
 |---|---|---|
-| Test accuracy, int8 model (the one the app runs) | over 90 % | 85.2 % (323 of 379) |
-| Test accuracy, Keras model before quantization | | 86.8 % (329 of 379) |
-| Test accuracy, dynamic-range quantized model | | 85.8 % (325 of 379) |
+| TrashNet test accuracy, int8 model (the one the app runs) | over 90 % | 86.0 % (326 of 379) |
+| TrashNet test accuracy, Keras model before quantization | | 88.4 % (335 of 379) |
+| TrashNet test accuracy, dynamic-range quantized model | | 88.1 % (334 of 379) |
 | Model file, int8 | about 4 MB | 2.7 MB |
 | Model file, float32, for comparison | | 8.9 MB |
 | Parameters | | 2,265,670 |
@@ -51,13 +56,44 @@ Measured once, with the exported `.tflite` files, on the 379 test photos, which 
 | Demo phone, photo to answer (decoding included), median of 20 runs | under 1 s | not measured yet |
 | Accelerator on the demo phone | | not measured yet |
 
-Per-class test accuracy of the int8 model (number of test photos in brackets):
+Per-class TrashNet test accuracy of the int8 model (number of test photos in brackets):
 
 | cardboard (61) | glass (75) | metal (61) | paper (89) | plastic (73) | trash (20) |
 |---|---|---|---|---|---|
-| 88.5 % | 82.7 % | 91.8 % | 89.9 % | 76.7 % | 75.0 % |
+| 88.5 % | 80.0 % | 93.4 % | 95.5 % | 79.5 % | 60.0 % |
 
-Trash, the class with the fewest photos, and plastic, often taken for glass (11 of its 73 test photos), are the weakest. The confusion matrix, the training curves and all these figures are in [`training/results/`](training/results/).
+Trash, the class with the fewest photos, is the weakest (12 of its 20 test photos), followed by plastic, often taken for glass (10 of its 73), and glass, taken for metal (8 of its 75).
+
+### Off the white board
+
+The first model was trained on TrashNet alone: it was right on a white board and mostly wrong anywhere else, which is what this version set out to fix. The table compares the two models, both as int8 files, on the same test photos. The right bin is the bin of the model's first choice: Other waste for trash, Recyclable for the five other materials.
+
+| Test photos | Photos | Right material, before | now | Right bin, before | now |
+|---|---|---|---|---|---|
+| TrashNet test set, on its white board | 379 | 84.7 % | 86.0 % | 96.3 % | 96.0 % |
+| TrashNet test objects that cut out cleanly, pasted on textures the training never saw | 283 | 59.7 % | 72.8 % | 88.3 % | 91.5 % |
+| Household photos (garbage4-40), test part | 710 | 45.9 % | 90.0 % | 71.7 % | 96.2 % |
+| Bower: phone photos of packaging in Nordic homes, a source never trained on | 502 | 41.8 % | 41.4 % | 88.6 % | 97.6 % |
+| RealWaste: waste photographed at a landfill, a source never trained on | 390 | 32.1 % | 51.5 % | 49.0 % | 74.9 % |
+
+Below 60 % confidence the app says "Not sure" instead of naming a material. The same photos, counted as the app answers them:
+
+| Test photos | "Not sure", before | now | Wrong material named, before | now |
+|---|---|---|---|---|
+| TrashNet test set | 5.0 % | 15.3 % | 12.1 % | 6.3 % |
+| TrashNet objects on textures | 19.8 % | 32.2 % | 26.5 % | 8.8 % |
+| Household photos | 24.4 % | 15.5 % | 36.2 % | 3.5 % |
+| Bower | 24.5 % | 46.4 % | 41.6 % | 26.9 % |
+| RealWaste | 20.3 % | 49.2 % | 55.4 % | 18.2 % |
+
+How to read these figures:
+
+- **Household photos.** The material is right nine times in ten, against less than one in two before, and the app names a wrong material on 3.5 % of these photos instead of 36.2 %. They come from the same collection as the household photos used for training (other photos, with look-alikes kept on the same side), so the figure holds for that kind of photo, not for every kitchen.
+- **White board.** The same level as before: five more photos right out of 379 is too small a difference to count as a gain, trash went down from 15 to 12 of its 20 photos, and the 90 % target is still missed.
+- **Sources never trained on.** The material is right about one time in two on RealWaste, and four times in ten on Bower, as before. Bower's largest class is "cardboard / paper packaging" (204 of its 502 photos), counted here as cardboard: the model calls it paper 108 times and plastic 39 times. Paper and cardboard go in the same bin, which is why the bin is right far more often than the material. Bower has no trash photo, so its bin figure only says how rarely a recyclable is sent to Other waste.
+- **"Not sure".** The app says it about half of the time on photos unlike anything the model was trained on (Bower, RealWaste), and three times as often as before on the white board. In exchange, it names a wrong material less often on every set.
+
+The previous model's figures come from `--evaluate` on its `.tflite` file (its TrashNet accuracy was 85.2 % on Colab, where it was trained, and is 84.7 % on the Mac used here). The current model was trained on that Mac (Apple M5, CPU only) in 21 minutes, photos already downloaded. All these figures, the confusion matrices and the training curves are in [`training/results/`](training/results/): `metrics.json` is written by the training run, `evaluation.json` and `evaluation_previous_model.json` by `--evaluate` on the current and on the previous model (the "Not sure" counts are in these two).
 
 ## Run it on a computer
 
@@ -79,13 +115,18 @@ Then open `http://<IP of the Mac>:8123` on the phone (`ipconfig getifaddr en0` p
 
 The notebook `training/ecosnap_training.ipynb` runs the whole training on Google Colab, from download to evaluation:
 
-1. Upload it to Colab, pick a GPU runtime (Runtime > Change runtime type > T4 GPU), then choose Runtime > Run all. It downloads TrashNet itself and asks for nothing.
-2. At the end, the browser downloads `ecosnap_outputs.zip`: both models, `labels.json`, `metrics.json`, `selftest_vectors.json`, the training curves and the confusion matrix.
-3. Copy `ecosnap.tflite`, `ecosnap_dynamic.tflite`, `labels.json` and `selftest_vectors.json` into `site/model/`, then change the `CACHE` name in `site/sw.js` (for example from `ecosnap-v2` to `ecosnap-v3`): installed copies keep their cached model until that name changes.
+1. Upload it to Colab, pick a GPU runtime (Runtime > Change runtime type > T4 GPU), then choose Runtime > Run all. It downloads its photos itself (about 1.6 GB) and asks for nothing.
+2. At the end, the browser downloads `ecosnap_outputs.zip`: both models, `labels.json`, `metrics.json`, `selftest_vectors.json`, the training curves and the confusion matrices.
+3. Copy `ecosnap.tflite`, `ecosnap_dynamic.tflite`, `labels.json` and `selftest_vectors.json` into `site/model/`, then change the `CACHE` name in `site/sw.js` (for example from `ecosnap-v3` to `ecosnap-v4`): installed copies keep their cached model until that name changes.
 
-The notebook is generated from `training/ecosnap_train.py` by `python training/build_notebook.py`. The script also runs locally with Python 3.12 and the packages of `training/requirements-local.txt`. Its `--smoke` option trains on a handful of images, to check the pipeline end to end in a few seconds:
+The model in `site/model/` was trained with the same script on a Mac, not on Colab: this version of the notebook has not been run there yet, so its duration on Colab is not known.
+
+The notebook is generated from `training/ecosnap_train.py` by `python training/build_notebook.py`. The script also runs locally with Python 3.12 and the packages of `training/requirements-local.txt`. A download that was cut resumes where it stopped on the next run. Two options:
 
     python training/ecosnap_train.py --smoke --out training/outputs-smoke
+    python training/ecosnap_train.py --evaluate site/model/ecosnap.tflite --out training/outputs-evaluation
+
+`--smoke` trains on a handful of images, to check the pipeline end to end in half a minute. `--evaluate` trains nothing: it measures a `.tflite` file on every test set, which is how the previous model's figures above were obtained.
 
 ## Tests
 
@@ -112,6 +153,11 @@ The project team, with their GitHub accounts:
 
 ## Credits
 
-- **TrashNet**, by Mindy Yang and Gary Thung (Stanford, 2016): the dataset. MIT License.
+- **TrashNet**, by Mindy Yang and Gary Thung (Stanford, 2016): training, validation and test photos. MIT License.
+- **garbage4-40**, published by jhcoco on ModelScope: household photos in the 40 classes of the Huawei Cloud 2019 garbage sorting challenge, for training, validation and test. Apache License 2.0.
+- **Describable Textures Dataset**, by Cimpoi et al. (Oxford, CVPR 2014): the backgrounds pasted behind TrashNet objects. For research purposes.
+- **U²-Net**, by Qin et al. (Pattern Recognition, 2020), in the small ONNX version distributed with [rembg](https://github.com/danielgatis/rembg): cuts the objects out, during training only. Apache License 2.0.
+- **Bower waste annotations**, by Bower: phone photos of packaging, used for measurement only. MIT License.
+- **RealWaste**, by Single, Iranmanesh and Raad (2023): landfill photos, used for measurement only. CC BY 4.0.
 - **LiteRT.js** 2.6.0, by Google: the runtime, copied with its license into `site/vendor/litertjs/`. Apache License 2.0.
 - **MobileNetV2**: Sandler et al., "MobileNetV2: Inverted Residuals and Linear Bottlenecks", CVPR 2018, with the ImageNet weights distributed by Keras.
