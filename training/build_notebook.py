@@ -12,19 +12,26 @@ HERE = Path(__file__).resolve().parent
 INTRO = """\
 # EcoSnap: training the waste classifier
 
-This notebook retrains MobileNetV2 on TrashNet (6 classes: cardboard, glass, metal, paper, plastic, trash), \
-exports a quantized TensorFlow Lite model and measures it on the held-out test set. It runs end to end without any input.
+This notebook retrains MobileNetV2 on 6 classes (cardboard, glass, metal, paper, plastic, trash), exports a quantized \
+TensorFlow Lite model and measures it. It runs end to end without any input.
+
+It trains on two kinds of photos: TrashNet, whose objects are cut out of their white board and pasted on textures, \
+and photos taken in homes (garbage40). It measures the model on the TrashNet test set, as before, and on photos \
+that are not on a white board, some of them from sources the training never saw.
 
 1. **Runtime > Change runtime type > T4 GPU** (the notebook asks for one: check that it is selected).
-2. **Runtime > Run all**.
+2. **Runtime > Run all**. The training cell starts by downloading about 1.6 GB of photos.
 3. The results zip (`ecosnap_outputs.zip`) downloads at the end. If the browser blocks it, open the Files panel \
 (folder icon on the left) and download it from there.
 
-The third cell writes the training script to disk: it is the same file as `training/ecosnap_train.py` in the repository.
+The third cell writes the training script to disk: it is the same file as `training/ecosnap_train.py` in the repository. \
+That script trained the repository's model on a Mac, in 21 minutes on its CPU once the photos were downloaded. \
+This version of the notebook has not been run on Colab yet, so its duration there is not known.
 """
 
-CHECK_GPU = """\
+SETUP = """\
 !nvidia-smi -L || echo "No GPU: Runtime > Change runtime type > T4 GPU"
+!pip install --quiet onnxruntime
 import tensorflow as tf
 print("TensorFlow", tf.__version__)
 """
@@ -33,10 +40,12 @@ TRAIN = "!python ecosnap_train.py --out outputs\n"
 
 RESULTS = """\
 import json
+import os
 from IPython.display import Image, display
 
-display(Image("outputs/training_curves.png"))
-display(Image("outputs/confusion_matrix.png"))
+for figure in ("training_curves.png", "confusion_matrix.png", "confusion_matrix_household.png"):
+    if os.path.exists(f"outputs/{figure}"):
+        display(Image(f"outputs/{figure}"))
 m = json.load(open("outputs/metrics.json"))
 print(f"Validation set: {m['split']['val']} images, decides whether to train again and which run to keep.")
 print(f"Test set: {m['split']['test']} images, only reported.")
@@ -47,6 +56,9 @@ for title, key in (("Keras, float         ", "keras_float"), ("TFLite int8 (the 
 print("Per class on the test set (int8):")
 for cls, accuracy in m["tflite_int8"]["per_class_accuracy"].items():
     print(f"  {cls:<10} {accuracy:.1%}")
+print("Off the white board (int8): right class, and right bin (trash against recyclable):")
+for name, r in m["field_int8"].items():
+    print(f"  {name:<10} validation {r['val_accuracy']:.1%}  test {r['accuracy']:.1%}  right bin {r['bin_accuracy']:.1%}  ({r['n']} test photos)")
 """
 
 DOWNLOAD = """\
@@ -77,7 +89,7 @@ def build_notebook(module_path: Path) -> dict:
         },
         "cells": [
             _cell("markdown", INTRO),
-            _cell("code", CHECK_GPU),
+            _cell("code", SETUP),
             _cell("code", "%%writefile ecosnap_train.py\n" + module),
             _cell("code", TRAIN),
             _cell("code", RESULTS),

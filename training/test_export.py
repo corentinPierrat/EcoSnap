@@ -49,3 +49,12 @@ def test_selftest_vectors_match_the_interpreter(out_dir):
         for p in v["patterns"]:
             got = tflite_predict(out_dir / file, make_pattern(p)[None])[0]
             assert got == pytest.approx(v[kind][p], abs=0.01)
+
+
+def test_metrics_also_measure_photos_off_the_white_board(out_dir):
+    m = json.loads((out_dir / "metrics.json").read_text())
+    for kind in ("field_int8", "field_dynamic"):
+        textured = m[kind]["textured"]
+        assert textured["n"] > 0 and len(textured["confusion_matrix"]) == 6
+        assert 0 <= textured["val_accuracy"] <= 1 and 0 <= textured["bin_accuracy"] <= 1
+        assert 0 <= textured["not_sure"] <= 1 and 0 <= textured["named_wrong"] <= 1

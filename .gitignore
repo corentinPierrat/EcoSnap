@@ -4,6 +4,6 @@ docs/
 __pycache__/
 training/.venv/
 training/data/
-training/outputs-smoke/
+training/outputs-*/
 training/colab-outputs/
 node_modules/
