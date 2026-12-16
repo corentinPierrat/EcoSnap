@@ -1,4 +1,4 @@
-const CACHE = "ecosnap-v2";
+const CACHE = "ecosnap-v3";
 const PRECACHE = [
   "./",
   "./index.html",
