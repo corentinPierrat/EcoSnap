@@ -37,7 +37,9 @@ let classifier;
 let labels;
 let bins;
 let photo; // the last photo file read: each benchmark run decodes it again, like a new photo
-let worksOffline = false;
+let worksOffline = Boolean(navigator.serviceWorker?.controller); // a service worker serves this page from its cache
+let picking = false; // the camera or the photo picker is open
+let reloadPending = false; // a new publication is cached, the page still shows the previous one
 
 const acceleratorName = () => ACCELERATOR_NAMES[classifier.accelerator] ?? classifier.accelerator;
 const percent = (p) => `${Math.round(p * 100)}%`;
@@ -187,6 +189,7 @@ function failModel(error) {
 async function onPhoto(event) {
   const file = event.target.files?.[0];
   event.target.value = ""; // so that picking the same photo again still counts as a change
+  picking = false;
   if (!file) return;
   setState("busy", "Analyzing the photo…");
   ui.benchmarkResult.textContent = ""; // it measured the previous photo
@@ -228,21 +231,56 @@ async function onBenchmark() {
   setReady();
 }
 
-// Offline mode. Registered once the model has loaded, so that a first visit
-// downloads the model and the runtime before the service worker caches them.
-// The page gets a controller once the worker has cached every file: from then
-// on it works offline, and the status says so.
-function registerServiceWorker() {
-  if (!("serviceWorker" in navigator)) return;
-  const update = () => {
-    worksOffline = navigator.serviceWorker.controller !== null;
-    if (ui.status.dataset.state === "ready") setReady();
-  };
-  navigator.serviceWorker.addEventListener("controllerchange", update);
-  update();
-  navigator.serviceWorker.register("./sw.js").catch((error) => console.warn("Offline mode unavailable:", error));
+// Offline mode. The page gets a controller once the service worker has cached every file:
+// from then on it works offline, and the status says so.
+// New publication. A page that already had a controller and gets another one still shows the
+// previous publication, while the new worker has just cached the new one: the page reloads.
+function onControllerChange() {
+  if (worksOffline) {
+    reloadPending = true;
+    // At once when no answer is on screen. An answer being read stays until the app comes back to the front.
+    if (ui.answer.hidden) reloadIfSafe();
+    return;
+  }
+  worksOffline = true;
+  if (ui.status.dataset.state === "ready") setReady();
 }
 
-for (const input of ui.photoInputs) input.addEventListener("change", onPhoto);
+// Never under a photo being taken or analyzed: it would be lost.
+function reloadIfSafe() {
+  if (reloadPending && !picking && document.body.dataset.state !== "busy") location.reload();
+}
+
+// Registered once the model has loaded, so that a first visit downloads the model and the
+// runtime before the service worker caches them.
+async function registerServiceWorker() {
+  if (!navigator.serviceWorker) return;
+  try {
+    const registration = await navigator.serviceWorker.register("./sw.js");
+    // An app left open looks for a new publication each time it comes back to the front.
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState !== "visible") return;
+      reloadIfSafe();
+      registration.update().catch(() => {}); // offline: nothing to look for
+    });
+  } catch (error) {
+    console.warn("Offline mode unavailable:", error);
+  }
+}
+
+// No zoom: the screen is laid out to be read as it is. The viewport tag and CSS touch-action
+// cover touch screens. A trackpad pinch arrives as Safari's gesture events, or elsewhere as a
+// wheel event with the Control key. Keyboard zoom stays, for those who need larger text.
+for (const type of ["gesturestart", "gesturechange"]) {
+  document.addEventListener(type, (event) => event.preventDefault());
+}
+document.addEventListener("wheel", (event) => event.ctrlKey && event.preventDefault(), { passive: false });
+
+for (const input of ui.photoInputs) {
+  input.addEventListener("click", () => (picking = true));
+  input.addEventListener("cancel", () => (picking = false));
+  input.addEventListener("change", onPhoto);
+}
 ui.benchmark.addEventListener("click", onBenchmark);
+navigator.serviceWorker?.addEventListener("controllerchange", onControllerChange);
 start().then(registerServiceWorker);
