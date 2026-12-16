@@ -119,7 +119,7 @@ function showResult(result, modelMs, totalMs) {
     ui.label.textContent = "Not sure";
     ui.confidence.textContent = "";
     ui.bin.hidden = true;
-    ui.tip.textContent = "Try again on a plain background.";
+    ui.tip.textContent = "Try again closer, with one object in the frame.";
     ui.guess.textContent = `Best guess: ${capitalize(result.label)} ${percent(result.confidence)}`;
     ui.guess.hidden = false;
   } else {
