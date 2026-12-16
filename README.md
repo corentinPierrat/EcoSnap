@@ -117,7 +117,7 @@ The notebook `training/ecosnap_training.ipynb` runs the whole training on Google
 
 1. Upload it to Colab, pick a GPU runtime (Runtime > Change runtime type > T4 GPU), then choose Runtime > Run all. It downloads its photos itself (about 1.6 GB) and asks for nothing.
 2. At the end, the browser downloads `ecosnap_outputs.zip`: both models, `labels.json`, `metrics.json`, `selftest_vectors.json`, the training curves and the confusion matrices.
-3. Copy `ecosnap.tflite`, `ecosnap_dynamic.tflite`, `labels.json` and `selftest_vectors.json` into `site/model/`, then change the `CACHE` name in `site/sw.js` (for example from `ecosnap-v3` to `ecosnap-v4`): installed copies keep their cached model until that name changes.
+3. Copy `ecosnap.tflite`, `ecosnap_dynamic.tflite`, `labels.json` and `selftest_vectors.json` into `site/model/`, then change the `CACHE` name in `site/sw.js` (for example from `ecosnap-v4` to `ecosnap-v5`): installed copies keep their cached model until that name changes.
 
 The model in `site/model/` was trained with the same script on a Mac, not on Colab: this version of the notebook has not been run there yet, so its duration on Colab is not known.
 

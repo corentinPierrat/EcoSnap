@@ -45,9 +45,17 @@ const ms = (value, digits = 0) => `${value.toFixed(digits)} ms`;
 const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 // state is loading, ready, busy or error; photo buttons only work when ready.
+// Parts of the text joined by " · " each take their own line: the status tile is narrow.
 function setState(state, text) {
   ui.status.dataset.state = state;
-  ui.status.textContent = text;
+  const lines = document.createElement("span");
+  for (const part of text.split(" · ")) {
+    const line = document.createElement("span");
+    line.className = "status-line";
+    line.textContent = part;
+    lines.append(line, " ");
+  }
+  ui.status.replaceChildren(lines);
   document.body.dataset.state = state;
   for (const input of ui.photoInputs) input.disabled = state !== "ready";
   ui.benchmark.disabled = state !== "ready" || !photo;
@@ -70,7 +78,13 @@ async function start() {
     setReady();
   } catch (error) {
     console.error(error);
-    setState("error", `Could not load the model: ${error.message}`);
+    // The message and what to do in the wide tile of the stage, what the browser reported under it.
+    const detail = document.createElement("small");
+    detail.textContent = error.message;
+    ui.photoError.textContent = "Could not load the model. Check the connection, then reload the page.";
+    ui.photoError.append(detail);
+    ui.photoError.hidden = false;
+    setState("error", "Model not loaded");
   }
 }
 
@@ -105,50 +119,66 @@ async function analyze(file) {
   return classifier.predict(rgbaToInput(context.getImageData(0, 0, SIZE, SIZE).data, SIZE));
 }
 
-function replay(element) {
-  for (const animation of element.getAnimations()) {
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+// The stage re-tiles when the answer changes. Where the engine has view transitions, the photo
+// glides to its corner. Elsewhere the change is immediate and the answer's tiles settle in again.
+function retile(update) {
+  if (document.startViewTransition && !reducedMotion.matches) {
+    // A skipped transition (a hidden tab, for instance) has applied the update all the same.
+    document.startViewTransition(update).ready.catch(() => {});
+    return;
+  }
+  update();
+  for (const animation of ui.answer.getAnimations({ subtree: true })) {
     animation.cancel();
     animation.play();
   }
 }
 
 function showResult(result, modelMs, totalMs) {
-  ui.photoError.hidden = true;
-  ui.frame.dataset.empty = "false";
-  if (result.unsure) {
-    ui.label.textContent = "Not sure";
-    ui.confidence.textContent = "";
-    ui.bin.hidden = true;
-    ui.tip.textContent = "Try again closer, with one object in the frame.";
-    ui.guess.textContent = `Best guess: ${capitalize(result.label)} ${percent(result.confidence)}`;
-    ui.guess.hidden = false;
-  } else {
-    const bin = binFor(result.label, bins);
-    ui.label.textContent = capitalize(result.label);
-    ui.confidence.textContent = percent(result.confidence);
-    ui.bin.style.setProperty("--bin", bin.color);
-    ui.binZh.textContent = bin.nameZh;
-    ui.binEn.textContent = bin.nameEn;
-    ui.bin.hidden = false;
-    ui.tip.textContent = bin.tip;
-    ui.guess.hidden = true;
-  }
-  ui.timing.textContent = `Inference: ${ms(modelMs)} (${acceleratorName()}) · Total: ${ms(totalMs)}`;
-  ui.answer.hidden = false;
-  replay(ui.answer);
+  const bin = result.unsure ? null : binFor(result.label, bins);
+  const timing = `Inference: ${ms(modelMs)} (${acceleratorName()}) · Total: ${ms(totalMs)}`;
+  retile(() => {
+    ui.photoError.hidden = true;
+    ui.frame.dataset.empty = "false";
+    if (result.unsure) {
+      ui.label.textContent = "Not sure";
+      ui.confidence.textContent = "";
+      ui.bin.hidden = true;
+      ui.tip.textContent = "Try again closer, with one object in the frame.";
+      ui.guess.textContent = `Best guess: ${capitalize(result.label)} ${percent(result.confidence)}`;
+      ui.guess.hidden = false;
+    } else {
+      ui.label.textContent = capitalize(result.label);
+      ui.confidence.textContent = percent(result.confidence);
+      ui.bin.style.setProperty("--bin", bin.color);
+      ui.binZh.textContent = bin.nameZh;
+      ui.binEn.textContent = bin.nameEn;
+      ui.bin.hidden = false;
+      ui.tip.textContent = bin.tip;
+      ui.guess.hidden = true;
+    }
+    ui.timing.textContent = timing;
+    ui.answer.hidden = false;
+  });
 }
 
 function showPhotoError() {
-  ui.answer.hidden = true;
-  ui.frame.dataset.empty = "true";
-  ui.photoError.textContent = "Could not read this photo.";
-  ui.photoError.hidden = false;
+  retile(() => {
+    ui.answer.hidden = true;
+    ui.frame.dataset.empty = "true";
+    ui.timing.textContent = ""; // it timed the previous photo
+    ui.photoError.textContent = "Could not read this photo. Try another one.";
+    ui.photoError.hidden = false;
+  });
 }
 
 // The model failed even after moving to the CPU: no photo can be analyzed any more.
 function failModel(error) {
   console.error(error);
   ui.answer.hidden = true;
+  ui.timing.textContent = "";
   ui.photoError.textContent = "The model stopped working: reload the page or reopen the app.";
   ui.photoError.hidden = false;
   setState("error", "The model stopped working.");

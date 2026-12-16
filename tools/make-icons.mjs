@@ -1,4 +1,4 @@
-// Writes the app icons: a white disc, half the side across, on the EcoSnap green.
+// Writes the app icons: a sand disc, half the side across, on the EcoSnap forest green.
 //
 //   node tools/make-icons.mjs
 //
@@ -9,8 +9,8 @@ import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 
 const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "site", "icons");
-const GREEN = [0x2e, 0x7d, 0x32];
-const WHITE = [0xff, 0xff, 0xff];
+const FOREST = [0x1f, 0x3d, 0x2b];
+const SAND = [0xe8, 0xdc, 0xc4];
 const ICONS = { "icon-192.png": 192, "icon-512.png": 512, "apple-touch-icon.png": 180 };
 const SAMPLES = 4; // per axis and per pixel, to smooth the edge of the disc
 
@@ -55,7 +55,7 @@ function disc(size) {
       }
     }
     const share = inside / SAMPLES ** 2;
-    return GREEN.map((green, k) => Math.round(green + (WHITE[k] - green) * share));
+    return FOREST.map((forest, k) => Math.round(forest + (SAND[k] - forest) * share));
   };
 }
 
