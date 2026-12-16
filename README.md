@@ -12,7 +12,7 @@ A project for the Mobile/Edge Applications course.
 2. EcoSnap keeps the centre square of the photo, scales it to 224 × 224 pixels and runs the model, which gives a probability to each of six materials: cardboard, glass, metal, paper, plastic and trash.
 3. It adds up the materials that go in the same bin and names the bin, in Chinese and in English, on a screen that takes the bin's colour. A bar under the name shows how sure it is. The material itself is not shown. It also shows the photo as the model saw it, and how long the model took.
 
-When no bin reaches 60 %, EcoSnap says "Not sure" and shows how the two bins share the answer, rather than naming one. The **Benchmark** button analyzes the current photo 20 times, decoding included, and reports the median, minimum and maximum times of the model alone, then the median total.
+EcoSnap names Recyclable when that bin holds at least 85 % of the answer, and Other waste from 50 %. In between it says "Not sure" and shows how the two bins share the answer, rather than naming one. The bars differ because five of the six materials are recyclable: their share adds up fast, even on an object the model does not know. The **Benchmark** button analyzes the current photo 20 times, decoding included, and reports the median, minimum and maximum times of the model alone, then the median total.
 
 Beijing sorts household waste into four bins: recyclables, kitchen waste, hazardous waste and other waste. The six materials fall into two of them:
 
@@ -42,7 +42,7 @@ None of the six materials is kitchen waste or hazardous waste, so EcoSnap never 
 
 ## Results
 
-Measured with the exported `.tflite` files, on test photos that played no part in training. Every choice (which training run to keep, the "Not sure" threshold) was made on separate validation photos. The numbers are reported as measured, including any that miss their target.
+Measured with the exported `.tflite` files, on test photos that played no part in training. Every choice (which training run to keep, the 60 % "Not sure" threshold of these tables) was made on separate validation photos. The numbers are reported as measured, including any that miss their target.
 
 | | Target | Measured |
 |---|---|---|
@@ -68,7 +68,17 @@ Trash, the class with the fewest photos, is the weakest (12 of its 20 test photo
 
 The first model was trained on TrashNet alone: it was right on a white board and mostly wrong anywhere else, which is what this version set out to fix. The table compares the two models, both as int8 files, on the same test photos. The right bin is the bin of the model's first choice: Other waste for trash, Recyclable for the five other materials.
 
-These tables were measured when the app named the material of the model's first choice, then its bin. The app now names only the bin, the one whose materials add up to the largest probability, and applies the 60 % rule to that sum. The tables have not been measured again with the new rule. A bin gets at least the probability of its most likely material, so the app now says "Not sure" at most as often as the second table shows.
+These tables were measured when the app named the material of the model's first choice, then its bin, and said "Not sure" when that material was under 60 %. The app now names only the bin: it adds up the materials of each bin, names Recyclable from a share of 85 % and Other waste from 50 % (`sureFrom` in `site/data/bins.json`), and says "Not sure" in between. The tables have not been measured again with this rule.
+
+The rule was only compared on the TrashNet test set (379 photos on their white board, 20 of them other waste), by running the app's own code in Chrome on each photo. The training script does not compute this yet.
+
+| Rule | Right bin | "Not sure" | Wrong bin | Other waste named Recyclable |
+|---|---|---|---|---|
+| First-choice material, 60 % (the tables of this section) | 315 (83.1 %) | 58 (15.3 %) | 6 (1.6 %) | 5 of 20 |
+| Bin share, 60 % for both bins | 364 (96.0 %) | 6 (1.6 %) | 9 (2.4 %) | 8 of 20 |
+| Bin share, 85 % for Recyclable and 50 % for Other waste (the app) | 349 (92.1 %) | 25 (6.6 %) | 5 (1.3 %) | 3 of 20 |
+
+One bar for both bins answers most often, and nearly always "Recyclable": it gave that answer to 8 of the 20 other-waste photos. The two bars were picked for the fewest such mistakes. They were picked while looking at the validation and the test photos together (the validation photos alone give the same pair), so the last line is somewhat favourable, and 20 photos of other waste is a small sample. Nothing measures yet how the rule behaves off the white board.
 
 | Test photos | Photos | Right material, before | now | Right bin, before | now |
 |---|---|---|---|---|---|
@@ -119,7 +129,7 @@ The notebook `training/ecosnap_training.ipynb` runs the whole training on Google
 
 1. Upload it to Colab, pick a GPU runtime (Runtime > Change runtime type > T4 GPU), then choose Runtime > Run all. It downloads its photos itself (about 1.6 GB) and asks for nothing.
 2. At the end, the browser downloads `ecosnap_outputs.zip`: both models, `labels.json`, `metrics.json`, `selftest_vectors.json`, the training curves and the confusion matrices.
-3. Copy `ecosnap.tflite`, `ecosnap_dynamic.tflite`, `labels.json` and `selftest_vectors.json` into `site/model/`, then change the `CACHE` name in `site/sw.js` (for example from `ecosnap-v6` to `ecosnap-v7`): installed copies keep their cached files until that name changes, and the new name is what makes them download the new version and reload.
+3. Copy `ecosnap.tflite`, `ecosnap_dynamic.tflite`, `labels.json` and `selftest_vectors.json` into `site/model/`, then change the `CACHE` name in `site/sw.js` (for example from `ecosnap-v7` to `ecosnap-v8`): installed copies keep their cached files until that name changes, and the new name is what makes them download the new version and reload.
 
 The model in `site/model/` was trained with the same script on a Mac, not on Colab: this version of the notebook has not been run there yet, so its duration on Colab is not known.
 

@@ -7,6 +7,10 @@ export function validateBins(bins, labels) {
     const { bin } = bins.classes[label];
     if (!Object.hasOwn(bins.bins ?? {}, bin)) throw new Error(`Unknown bin "${bin}" for ${label}`);
   }
+  // sureFrom is the share from which the app names the bin (see results.js).
+  for (const [key, { sureFrom }] of Object.entries(bins.bins)) {
+    if (!(sureFrom > 0 && sureFrom <= 1)) throw new Error(`bins.json: "${key}" needs a sureFrom between 0 and 1`);
+  }
 }
 
 export function binInfo(key, bins) {

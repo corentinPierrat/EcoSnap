@@ -1,5 +1,4 @@
 import http.server
-import re
 import threading
 from pathlib import Path
 
@@ -103,12 +102,11 @@ def test_bin_accuracy_only_separates_trash_from_recyclables():
     assert bin_accuracy([0, 5, 5, 1], [3, 3, 5, 5]) == pytest.approx(0.5)
 
 
-def test_app_answers_follow_the_threshold_of_the_app():
+def test_app_answers_follow_the_first_choice_threshold():
     # 0.9 for the right class: named right. 0.55: "Not sure". 0.8 for a wrong class: named wrong.
+    assert UNSURE_BELOW == 0.6
     probabilities = np.array([[0.9, 0.1, 0, 0, 0, 0], [0.55, 0.45, 0, 0, 0, 0], [0.2, 0.8, 0, 0, 0, 0]])
     assert app_answers(probabilities, [0, 0, 0]) == pytest.approx({"not_sure": 1 / 3, "named_wrong": 1 / 3})
-    app_threshold = re.search(r"UNSURE_THRESHOLD = ([0-9.]+);", (Path(__file__).parents[1] / "site/js/results.js").read_text())
-    assert float(app_threshold.group(1)) == UNSURE_BELOW
 
 
 def test_household_photos_get_their_class_from_the_folder_number():

@@ -24,6 +24,12 @@ test("validateBins rejects a class sent to an unknown bin", () => {
   assert.throws(() => validateBins({ ...bins, classes }, CLASSES), /compost.*glass/);
 });
 
+test("validateBins rejects a bin without the share that names it", () => {
+  const { sureFrom, ...other } = bins.bins.other;
+  assert.throws(() => validateBins({ ...bins, bins: { ...bins.bins, other } }, CLASSES), /other.*sureFrom/);
+  assert.throws(() => validateBins({ ...bins, bins: { ...bins.bins, other: { ...other, sureFrom: 60 } } }, CLASSES), /sureFrom/);
+});
+
 test("binInfo gives the bin as Beijing names it", () => {
   assert.deepEqual(binInfo("other", bins), { key: "other", nameEn: "Other waste", nameZh: "其他垃圾", color: "#616161" });
   assert.equal(binInfo("recyclable", bins).nameZh, "可回收物");

@@ -79,7 +79,7 @@ FINE_TUNE_EPOCHS, FINE_TUNE_LR = 16, 1e-4
 FINE_TUNE_FROM = 0  # base layers from this index on are trained in phase 2, BatchNormalization excepted
 LABEL_SMOOTHING = 0.1
 N_REPRESENTATIVE = 300
-UNSURE_BELOW = 0.6  # under this confidence the app says "Not sure" (UNSURE_THRESHOLD in site/js/results.js)
+UNSURE_BELOW = 0.6  # under this confidence in its first choice, the app of these measures said "Not sure"
 SMOKE = {"train": 12, "val": 4, "test": 4, "epochs": 1, "representative": 16, "textures": 8}
 PATTERNS = ("gray", "gradient", "checker")
 
@@ -157,7 +157,8 @@ def bin_accuracy(y_true: Sequence[int], y_pred: Sequence[int]) -> float:
 
 
 def app_answers(probabilities: np.ndarray, y_true: Sequence[int]) -> dict[str, float]:
-    """What the app shows: the share of photos it is not sure about, and the share where it names a wrong class."""
+    """What the app showed when it named the first choice: the share of photos it was not sure about, and the
+    share where it named a wrong class. The app now answers by bin, with one bar per bin (site/js/results.js)."""
     sure = probabilities.max(axis=1) >= UNSURE_BELOW
     wrong = probabilities.argmax(axis=1) != np.asarray(y_true)
     return {"not_sure": float(1 - sure.mean()), "named_wrong": float((sure & wrong).mean())}

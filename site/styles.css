@@ -359,7 +359,10 @@ body[data-slow] .slow-note {
   flex-grow: var(--share, 1);
 }
 
+/* A share can be as small as 15 %: its field never gets narrower than its labels, which stay on
+   one line. On a small phone the widths then stop following the shares, the figures still do. */
 .split[data-mode="shares"] .share {
+  min-width: max-content;
   min-height: 6.75rem;
 }
 

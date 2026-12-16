@@ -1,7 +1,7 @@
 {
   "bins": {
-    "recyclable": { "nameEn": "Recyclable", "nameZh": "可回收物", "color": "#1565C0" },
-    "other": { "nameEn": "Other waste", "nameZh": "其他垃圾", "color": "#616161" }
+    "recyclable": { "nameEn": "Recyclable", "nameZh": "可回收物", "color": "#1565C0", "sureFrom": 0.85 },
+    "other": { "nameEn": "Other waste", "nameZh": "其他垃圾", "color": "#616161", "sureFrom": 0.5 }
   },
   "classes": {
     "cardboard": { "bin": "recyclable" },

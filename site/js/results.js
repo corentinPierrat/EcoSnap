@@ -1,11 +1,14 @@
 // Turns the model's probabilities into an answer: a bin, not a material.
 // The model gives one probability per material. A bin's share is the sum over the materials
-// that go in it, so a photo the model reads as paper or as cardboard is still a sure "Recyclable".
+// that go in it, so a photo the model reads as paper or as cardboard still counts for "Recyclable".
+//
+// A bin is named once its share reaches its own bar (sureFrom in bins.json). Under every bar,
+// the app says "Not sure". The bars differ because the bins do: five of the six materials are
+// recyclable, so that share adds up fast, even on an object the model does not know. With one
+// bar of 0.6 for both bins, 8 of the 20 other-waste photos of the TrashNet test set were named
+// "Recyclable". With 0.85 and 0.5 it is 3 (see "Off the white board" in the README).
 
-// Below this share the app says "Not sure" instead of naming a bin.
-export const UNSURE_THRESHOLD = 0.6;
-
-export function interpret(probs, labels, bins, threshold = UNSURE_THRESHOLD) {
+export function interpret(probs, labels, bins) {
   if (probs.length !== labels.length) {
     throw new Error(`Got ${probs.length} probabilities for ${labels.length} labels`);
   }
@@ -14,8 +17,11 @@ export function interpret(probs, labels, bins, threshold = UNSURE_THRESHOLD) {
     shares.find((entry) => entry.bin === bins.classes[label].bin).share += probs[index];
   });
   // The largest share wins; on a tie, the bin that comes first in bins.json.
-  const best = shares.reduce((winner, entry) => (entry.share > winner.share ? entry : winner));
-  return { bin: best.bin, confidence: best.share, unsure: best.share < threshold, shares };
+  const largest = (entries) => entries.reduce((winner, entry) => (entry.share > winner.share ? entry : winner));
+  const sure = shares.filter(({ bin, share }) => share >= bins.bins[bin].sureFrom);
+  // Unsure, the answer still carries the bin with the largest share.
+  const best = largest(sure.length > 0 ? sure : shares);
+  return { bin: best.bin, confidence: best.share, unsure: sure.length === 0, shares };
 }
 
 // Whole percentages that add up to 100: each value rounded down, then the points left over go
