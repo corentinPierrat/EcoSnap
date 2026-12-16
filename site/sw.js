@@ -1,9 +1,11 @@
-const CACHE = "ecosnap-v5";
+const CACHE = "ecosnap-v6";
 const PRECACHE = [
   "./",
   "./index.html",
   "./styles.css",
   "./manifest.webmanifest",
+  "./fonts/archivo.woff2",
+  "./fonts/noto-sans-sc-bins.woff2",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/apple-touch-icon.png",

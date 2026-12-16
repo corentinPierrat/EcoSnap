@@ -1,34 +1,44 @@
-// EcoSnap: a photo in, its material and its Beijing bin out, computed on the device.
+// EcoSnap: a photo in, its Beijing bin out, computed on the device.
 import { runBenchmark } from "./benchmark.js";
-import { binFor, validateBins } from "./bins.js";
+import { binInfo, validateBins } from "./bins.js";
 import { createClassifier } from "./classifier.js";
 import { centerCropRect, rgbaToInput } from "./preprocess.js";
-import { interpret } from "./results.js";
+import { interpret, percentages } from "./results.js";
 
 const SIZE = 224;
 const BENCHMARK_RUNS = 20;
+const SLOW_AFTER_MS = 2500; // a load that lasts longer says how much is being downloaded
 const ACCELERATOR_NAMES = { webgpu: "WebGPU", wasm: "CPU" };
 
 const $ = (id) => document.getElementById(id);
 const ui = {
+  root: document.documentElement,
+  themeColor: document.querySelector('meta[name="theme-color"]'),
   status: $("status"),
   photoInputs: [$("camera"), $("library")],
   frame: $("frame"),
   canvas: $("preview"),
-  answer: $("answer"),
-  label: $("label"),
-  confidence: $("confidence"),
-  bin: $("bin"),
   binZh: $("bin-zh"),
   binEn: $("bin-en"),
-  tip: $("tip"),
-  guess: $("guess"),
-  timing: $("timing"),
-  photoError: $("photo-error"),
+  problemText: $("problem-text"),
+  problemDetail: $("problem-detail"),
+  reload: $("reload"),
+  split: $("split"),
+  caption: $("caption"),
+  announce: $("announce"),
+  times: $("times"),
+  timeModel: $("time-model"),
+  timeTotal: $("time-total"),
+  timeAccelerator: $("time-accelerator"),
+  speedHint: $("speed-hint"),
   benchmark: $("benchmark"),
   benchmarkResult: $("benchmark-result"),
 };
-const context = ui.canvas.getContext("2d");
+const PAPER = ui.themeColor.content; // the ground of the page while it has no bin to show
+// willReadFrequently keeps the canvas in memory from the first photo. Without it, Chrome draws the
+// first photos on the GPU, then moves the canvas to memory: the two do not shrink a photo to the
+// same pixels, and the same photo got two slightly different answers.
+const context = ui.canvas.getContext("2d", { willReadFrequently: true });
 // A camera photo shrinks about 13 times to 224 px: the smoother filter keeps it close to the
 // already downscaled TrashNet images the model learned from.
 context.imageSmoothingQuality = "high";
@@ -42,28 +52,61 @@ let picking = false; // the camera or the photo picker is open
 let reloadPending = false; // a new publication is cached, the page still shows the previous one
 
 const acceleratorName = () => ACCELERATOR_NAMES[classifier.accelerator] ?? classifier.accelerator;
-const percent = (p) => `${Math.round(p * 100)}%`;
 const ms = (value, digits = 0) => `${value.toFixed(digits)} ms`;
-const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 // state is loading, ready, busy or error; photo buttons only work when ready.
-// Parts of the text joined by " · " each take their own line: the status tile is narrow.
+// Parts of the text joined by " · " each get their own line in the bar.
 function setState(state, text) {
   ui.status.dataset.state = state;
-  const lines = document.createElement("span");
-  for (const part of text.split(" · ")) {
-    const line = document.createElement("span");
-    line.className = "status-line";
-    line.textContent = part;
-    lines.append(line, " ");
-  }
-  ui.status.replaceChildren(lines);
+  ui.status.replaceChildren(
+    ...text.split(" · ").flatMap((part) => {
+      const line = document.createElement("span");
+      line.className = "status-line";
+      line.textContent = part;
+      return [line, " "];
+    }),
+  );
   document.body.dataset.state = state;
   for (const input of ui.photoInputs) input.disabled = state !== "ready";
   ui.benchmark.disabled = state !== "ready" || !photo;
 }
 
 const setReady = () => setState("ready", `Ready (${acceleratorName()})${worksOffline ? " · Works offline" : ""}`);
+
+// The reading shows one block at a time: ask, result, unsure or problem.
+const show = (view) => (document.body.dataset.view = view);
+// An answer, sure or not, is something being read. A question or a problem is not.
+const answerOnScreen = () => ["result", "unsure"].includes(document.body.dataset.view);
+
+// The whole page takes the colour of the bin, the browser's own bar included. Without a colour, back to paper.
+function setGround(color) {
+  if (color) ui.root.style.setProperty("--ground", color);
+  else ui.root.style.removeProperty("--ground");
+  ui.root.toggleAttribute("data-drenched", Boolean(color));
+  ui.themeColor.content = color ?? PAPER;
+}
+
+// The two bins of the page: a legend at rest, the model's shares once it has looked (see styles.css).
+// points holds one whole percentage per bin of the answer.
+function setSplit(mode, answer, points = []) {
+  ui.split.dataset.mode = mode;
+  for (const field of ui.split.children) {
+    const index = answer ? answer.shares.findIndex(({ bin }) => bin === field.dataset.bin) : -1;
+    field.style.setProperty("--share", index < 0 ? 1 : points[index]);
+    field.toggleAttribute("data-chosen", mode === "bar" && answer.bin === field.dataset.bin);
+    field.querySelector(".share-value").textContent = index < 0 ? "" : `${points[index]}%`;
+  }
+}
+
+function showProblem(text, { detail = "", canReload = false } = {}) {
+  setGround(null);
+  setSplit("legend");
+  show("problem");
+  ui.problemText.textContent = text;
+  ui.problemDetail.textContent = detail;
+  ui.problemDetail.hidden = !detail;
+  ui.reload.hidden = !canReload;
+}
 
 async function fetchJson(url) {
   const response = await fetch(url);
@@ -73,6 +116,8 @@ async function fetchJson(url) {
 
 async function start() {
   setState("loading", "Loading model…");
+  // Nothing cached yet: the model and its runtime are coming over the network, minutes on a slow link.
+  const slow = worksOffline ? undefined : setTimeout(() => document.body.toggleAttribute("data-slow", true), SLOW_AFTER_MS);
   try {
     [labels, bins] = await Promise.all([fetchJson("./model/labels.json"), fetchJson("./data/bins.json")]);
     validateBins(bins, labels);
@@ -80,13 +125,11 @@ async function start() {
     setReady();
   } catch (error) {
     console.error(error);
-    // The message and what to do in the wide tile of the stage, what the browser reported under it.
-    const detail = document.createElement("small");
-    detail.textContent = error.message;
-    ui.photoError.textContent = "Could not load the model. Check the connection, then reload the page.";
-    ui.photoError.append(detail);
-    ui.photoError.hidden = false;
+    showProblem("Could not load the model. Check the connection, then reload.", { detail: error.message, canReload: true });
     setState("error", "Model not loaded");
+  } finally {
+    clearTimeout(slow);
+    document.body.removeAttribute("data-slow");
   }
 }
 
@@ -123,66 +166,82 @@ async function analyze(file) {
 
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
-// The stage re-tiles when the answer changes. Where the engine has view transitions, the photo
-// glides to its corner. Elsewhere the change is immediate and the answer's tiles settle in again.
-function retile(update) {
-  if (document.startViewTransition && !reducedMotion.matches) {
-    // A skipped transition (a hidden tab, for instance) has applied the update all the same.
-    document.startViewTransition(update).ready.catch(() => {});
-    return;
-  }
-  update();
-  for (const animation of ui.answer.getAnimations({ subtree: true })) {
-    animation.cancel();
-    animation.play();
-  }
+// The one moving part: the screen of the answer rises from the bottom over the blank one
+// (the rise itself is in styles.css). Where the engine has no view transitions, or under
+// reduced motion, the change is immediate.
+function rise(update) {
+  if (!document.startViewTransition || reducedMotion.matches) return update();
+  // A skipped transition (a hidden tab, for instance) has applied the update all the same.
+  document.startViewTransition(update).ready.catch(() => {});
 }
 
-function showResult(result, modelMs, totalMs) {
-  const bin = result.unsure ? null : binFor(result.label, bins);
-  const timing = `Inference: ${ms(modelMs)} (${acceleratorName()}) · Total: ${ms(totalMs)}`;
-  retile(() => {
-    ui.photoError.hidden = true;
-    ui.frame.dataset.empty = "false";
-    if (result.unsure) {
-      ui.label.textContent = "Not sure";
-      ui.confidence.textContent = "";
-      ui.bin.hidden = true;
-      ui.tip.textContent = "Try again closer, with one object in the frame.";
-      ui.guess.textContent = `Best guess: ${capitalize(result.label)} ${percent(result.confidence)}`;
-      ui.guess.hidden = false;
-    } else {
-      ui.label.textContent = capitalize(result.label);
-      ui.confidence.textContent = percent(result.confidence);
-      ui.bin.style.setProperty("--bin", bin.color);
-      ui.binZh.textContent = bin.nameZh;
-      ui.binEn.textContent = bin.nameEn;
-      ui.bin.hidden = false;
-      ui.tip.textContent = bin.tip;
-      ui.guess.hidden = true;
+// Back to the blank card, at once. Every answer then rises on paper, even the same bin twice in a row.
+function clearReading() {
+  setGround(null);
+  setSplit("legend");
+  show("ask");
+  ui.announce.textContent = "";
+}
+
+function showTimes(modelMs, totalMs) {
+  ui.timeModel.textContent = ms(modelMs);
+  ui.timeTotal.textContent = ms(totalMs);
+  ui.timeAccelerator.textContent = acceleratorName();
+  ui.times.hidden = false;
+  ui.speedHint.textContent = `Benchmark runs this photo ${BENCHMARK_RUNS} times.`;
+}
+
+function clearTimes() {
+  ui.times.hidden = true;
+  ui.speedHint.textContent = "Take a photo, then time the model on it.";
+}
+
+function showResult(answer, modelMs, totalMs) {
+  const points = percentages(answer.shares.map(({ share }) => share));
+  ui.frame.dataset.empty = "false";
+  showTimes(modelMs, totalMs);
+  if (answer.unsure) {
+    // No colour takes the screen: each bin keeps its own, as wide as its share.
+    setSplit("shares", answer, points);
+    show("unsure");
+    ui.announce.textContent = "Not sure. Try again closer, with one object in the frame.";
+    return;
+  }
+  const bin = binInfo(answer.bin, bins);
+  const sure = points[answer.shares.findIndex((entry) => entry.bin === answer.bin)];
+  // One figure per part of the bar, in the bar's order: each reads under its own part.
+  const figures = answer.shares.map((entry, index) => {
+    const figure = document.createElement("span");
+    if (entry.bin === answer.bin) {
+      figure.className = "confidence";
+      figure.textContent = `${sure}% sure`;
+    } else if (points[index] > 0) {
+      figure.textContent = `${points[index]}% ${binInfo(entry.bin, bins).nameEn}`;
     }
-    ui.timing.textContent = timing;
-    ui.answer.hidden = false;
+    return figure;
+  });
+  rise(() => {
+    ui.binZh.textContent = bin.nameZh;
+    ui.binEn.textContent = bin.nameEn;
+    ui.caption.replaceChildren(...figures);
+    setSplit("bar", answer, points);
+    setGround(bin.color);
+    show("result");
+    ui.announce.textContent = `${bin.nameEn}. ${sure}% sure.`;
   });
 }
 
 function showPhotoError() {
-  retile(() => {
-    ui.answer.hidden = true;
-    ui.frame.dataset.empty = "true";
-    ui.timing.textContent = ""; // it timed the previous photo
-    ui.photoError.textContent = "Could not read this photo. Try another one.";
-    ui.photoError.hidden = false;
-  });
+  ui.frame.dataset.empty = "true";
+  clearTimes(); // they timed the previous photo
+  showProblem("Could not read this photo. Try another one.");
 }
 
 // The model failed even after moving to the CPU: no photo can be analyzed any more.
 function failModel(error) {
   console.error(error);
-  ui.answer.hidden = true;
-  ui.timing.textContent = "";
-  ui.photoError.textContent = "The model stopped working: reload the page or reopen the app.";
-  ui.photoError.hidden = false;
+  clearTimes();
+  showProblem("The model stopped working. Reload the page, or reopen the app.", { canReload: true });
   setState("error", "The model stopped working.");
 }
 
@@ -194,11 +253,12 @@ async function onPhoto(event) {
   setState("busy", "Analyzing the photo…");
   ui.benchmarkResult.textContent = ""; // it measured the previous photo
   photo = undefined;
+  clearReading();
   try {
     const started = performance.now(); // total time: decoding, cropping and the model
     const { probs, modelMs } = await analyze(file);
     photo = file;
-    showResult(interpret(probs, labels), modelMs, performance.now() - started);
+    showResult(interpret(probs, labels, bins), modelMs, performance.now() - started);
   } catch (error) {
     if (!(error instanceof PhotoError)) return failModel(error);
     console.error(error);
@@ -220,9 +280,9 @@ async function onBenchmark() {
     }, BENCHMARK_RUNS);
     ui.benchmarkResult.textContent =
       acceleratorName() === accelerator
-        ? `Model: median ${ms(model.median, 1)} (min ${model.min.toFixed(1)}, max ${model.max.toFixed(1)}) · ` +
-          `Total: median ${ms(total.median, 1)} · ${accelerator} · ${model.n} runs`
-        : `${accelerator} failed during the benchmark and the ${acceleratorName()} took over: run it again.`;
+        ? `${model.n} runs on ${accelerator}. Model: ${ms(model.median, 1)} median, ` +
+          `${model.min.toFixed(1)} to ${model.max.toFixed(1)}. Total: ${ms(total.median, 1)} median.`
+        : `${accelerator} failed during the benchmark and the ${acceleratorName()} took over. Run it again.`;
   } catch (error) {
     if (!(error instanceof PhotoError)) return failModel(error);
     console.error(error);
@@ -239,7 +299,7 @@ function onControllerChange() {
   if (worksOffline) {
     reloadPending = true;
     // At once when no answer is on screen. An answer being read stays until the app comes back to the front.
-    if (ui.answer.hidden) reloadIfSafe();
+    if (!answerOnScreen()) reloadIfSafe();
     return;
   }
   worksOffline = true;
@@ -282,5 +342,6 @@ for (const input of ui.photoInputs) {
   input.addEventListener("change", onPhoto);
 }
 ui.benchmark.addEventListener("click", onBenchmark);
+ui.reload.addEventListener("click", () => location.reload());
 navigator.serviceWorker?.addEventListener("controllerchange", onControllerChange);
 start().then(registerServiceWorker);

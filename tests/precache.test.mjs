@@ -6,9 +6,10 @@ import { fileURLToPath } from "node:url";
 
 const SITE = fileURLToPath(new URL("../site/", import.meta.url));
 // Never needed offline: the service worker itself, the self-test page with its
-// data, and the notes that come with the runtime.
+// data, and the notes that come with the runtime and with the fonts.
 const NOT_CACHED = [
   "sw.js",
+  "fonts/OFL.txt",
   "selftest.html",
   "js/selftest.js",
   "js/patterns.js",
